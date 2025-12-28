@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>💰 Financeiro Celular</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: system-ui; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; padding: 10px; }
+        .container { max-width: 400px; margin: 0 auto; background: white; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); overflow: hidden; }
+        .header { background: linear-gradient(45deg, #10b981, #059669); color: white; padding: 20px; text-align: center; }
+        .saldo { font-size: 2.5em; font-weight: bold; margin: 10px 0; }
+        .positivo { color: #10b981; } .negativo { color: #ef4444; }
+        .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 20px; }
+        .metric { background: #f8fafc; padding: 15px; border-radius: 15px; text-align: center; }
+        .metric-value { font-size: 1.5em; font-weight: bold; }
+        .form { padding: 20px; background: #f1f5f9; }
+        select, input, button { width: 100%; padding: 12px; margin: 8px 0; border: 2px solid #e2e8f0; border-radius: 10px; font-size: 16px; }
+        button { background: #3b82f6; color: white; border: none; font-weight: bold; cursor: pointer; }
+        button:hover { background: #2563eb; }
+        .lista { max-height: 300px; overflow-y: auto; }
+        .transacao { display: grid; grid-template-columns: 50px 1fr 60px; gap: 10px; padding: 15px; border-bottom: 1px solid #e2e8f0; }
+        .receita { background: #dcfce7; } .despesa { background: #fee2e2; }
+        .chart-container { height: 250px; padding: 20px; }
+        .btn-limpar { background: #ef4444; margin-top: 10px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>💰 Financeiro</h1>
+            <div id="saldo" class="saldo">R$ 0,00</div>
+        </div>
+        
+        <div class="metrics">
+            <div class="metric">
+                <div class="metric-value" id="receitas">R$ 0,00</div>
+                <div>💚 Receitas</div>
+            </div>
+            <div class="metric">
+                <div class="metric-value" id="despesas">R$ 0,00</div>
+                <div>❤️ Despesas</div>
+            </div>
+        </div>
+
+        <div class="form">
+            <select id="tipo"><option>❤️ Despesa</option><option>💚 Receita</option></select>
+            <input type="number" id="valor" placeholder="R$ 0,00" step="0.01">
+            <select id="categoria">
+                <option>🍚 Alimentação</option><option>🏠 Moradia</option><option>🚗 Transporte</option>
+                <option>🎮 Lazer</option><option>🏥 Saúde</option><option>💼 Salário</option>
+                <option>❓ Outros</option>
+            </select>
+            <input type="text" id="descricao" placeholder="Descrição (opcional)">
+            <button onclick="adicionar()">➕ Adicionar</button>
+        </div>
+
+        <canvas id="grafico" class="chart-container"></canvas>
+        
+        <div class="lista" id="lista"></div>
+        <button class="btn-limpar" onclick="limparTudo()">🗑️ Limpar Tudo</button>
+    </div>
+
+    <script>
+        let transacoes = JSON.parse(localStorage.getItem('financeiro')) || [];
+        
+        function atualizar() {
+            let receitas = transacoes.filter(t => t.tipo === '💚 Receita').reduce((s, t) => s + t.valor, 0);
+            let despesas = transacoes.filter(t => t.tipo === '❤️ Despesa').reduce((s, t) => s + t.valor, 0);
+            let saldo = receitas - despesas;
+            
+            document.getElementById('saldo').textContent = `R$ ${saldo.toFixed(2)}`;
+            document.getElementById('saldo').className = `saldo ${saldo >= 0 ? 'positivo' : 'negativo'}`;
+            document.getElementById('receitas').textContent = `R$ ${receitas.toFixed(2)}`;
+            document.getElementById('despesas').textContent = `R$ ${despesas.toFixed(2)}`;
+            
+            atualizarLista();
+            atualizarGrafico();
+            localStorage.setItem('financeiro', JSON.stringify(transacoes));
+        }
+        
+        function adicionar() {
+            let valor = parseFloat(document.getElementById('valor').value);
+            if (!valor || valor <= 0) return alert('Digite um valor válido!');
+            
+            transacoes.push({
+                tipo: document.getElementById('tipo').value,
+                valor: valor,
+                categoria: document.getElementById('categoria').value,
+                descricao: document.getElementById('descricao').value,
+                data: new Date().toLocaleDateString('pt-BR')
+            });
+            
+            document.getElementById('valor').value = '';
+            document.getElementById('descricao').value = '';
+            atualizar();
+        }
+        
+        function atualizarLista() {
+            let lista = document.getElementById('lista');
+            lista.innerHTML = transacoes.slice(-10).reverse().map(t => `
+                <div class="transacao ${t.tipo === '💚 Receita' ? 'receita' : 'despesa'}">
+                    <div>${t.tipo}</div>
+                    <div><strong>R$ ${t.valor.toFixed(2)}</strong><br>${t.categoria} • ${t.descricao}</div>
+                    <div>${t.data}</div>
+                </div>
+            `).join('');
+        }
+        
+        let grafico;
+        function atualizarGrafico() {
+            let despesas = {};
+            transacoes.filter(t => t.tipo === '❤️ Despesa').forEach(t => {
+                despesas[t.categoria] = (despesas[t.categoria] || 0) + t.valor;
+            });
+            
+            const ctx = document.getElementById('grafico').getContext('2d');
+            if (grafico) grafico.destroy();
+            
+            grafico = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: Object.keys(despesas),
+                    datasets: [{ data: Object.values(despesas), backgroundColor: ['#ef4444','#f97316','#eab308','#10b981','#3b82f6','#8b5cf6','#ec4899'] }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+        }
+        
+        function limparTudo() {
+            if (confirm('Tem certeza? Vai apagar TUDO!')) {
+                transacoes = [];
+                atualizar();
+            }
+        }
+        
+        // Enter pra adicionar rápido
+        document.addEventListener('keypress', e => {
+            if (e.key === 'Enter') adicionar();
+        });
+        
+        atualizar();
+    </script>
+</body>
+</html>
